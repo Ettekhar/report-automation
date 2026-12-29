@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { parseMessages, extractStatusCounts, extractLinks } from "@/lib/parse-messages";
 import { generateReport } from "@/lib/report-formatter";
 import type { ReportInput } from "@/lib/report-formatter";
@@ -80,21 +80,34 @@ export default function SubmissionForm({ reportDate, isAdmin, existingSubmission
     maintenanceTotal: initRaw.maintenanceTotal ?? "",
   });
 
+  // Mirror of teamLinks that is always current inside loadTeamLinks.
+  const teamLinksRef = useRef<TeamLink[]>([]);
+
   // Load team links — refetchable so report generation always uses them,
   // even if the user hits "Generate" before this initial fetch resolves.
+  // IMPORTANT: keep this callback referentially stable (empty deps). It used
+  // to depend on `teamLinks`, so every setTeamLinks(newArray) recreated the
+  // callback, which re-ran the mount effect below and turned this into an
+  // infinite /api/team-links fetch loop (burning the Workers request quota).
   const loadTeamLinks = useCallback(async (): Promise<TeamLink[]> => {
     try {
       const res = await fetch("/api/team-links");
+      if (!res.ok) {
+        // Unauthorized / error — do not re-set state from an error body.
+        setTeamLinksLoaded(true);
+        return teamLinksRef.current;
+      }
       const data: unknown = await res.json();
       const links = Array.isArray(data) ? (data as TeamLink[]) : [];
+      teamLinksRef.current = links;
       setTeamLinks(links);
       setTeamLinksLoaded(true);
       return links;
     } catch {
       setTeamLinksLoaded(true);
-      return teamLinks;
+      return teamLinksRef.current;
     }
-  }, [teamLinks]);
+  }, []);
 
   useEffect(() => {
     void loadTeamLinks();

@@ -8,7 +8,21 @@ import { fetchClickUpTaskName } from "@/lib/clickup";
 // GET /api/team-links — return department-specific task links
 export async function GET(req: Request) {
   return withErrorHandling(async () => {
-    const session = await requireSession();
+    let session: Awaited<ReturnType<typeof requireSession>>;
+    try {
+      session = await requireSession();
+    } catch (err) {
+      if (err instanceof Response && err.status === 401) {
+        // Plain-text 401: older cached client bundles (pre-fix SubmissionForm)
+        // kept retrying forever while `res.json()` parsed a JSON error body.
+        // A non-JSON body makes their `res.json()` reject so they stop looping.
+        return new Response("Unauthorized", {
+          status: 401,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+      throw err;
+    }
     const { db } = await getRequestDeps();
     const url = new URL(req.url);
     const deptParam = url.searchParams.get("departmentId");
